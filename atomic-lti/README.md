@@ -40,7 +40,7 @@ To use `atomic-lti` in your Rust project, add the following to your `Cargo.toml`
 
 ```toml
 [dependencies]
-atomic-lti = "2.1.0"
+atomic-lti = "3.0.0"
 ```
 
 ## Enhanced Store Traits
@@ -340,6 +340,10 @@ SecureError::JwtError(String)
 ```
 
 ## Migration from Previous Versions
+
+### Upgrading to 3.0.0
+
+3.0.0 moves to `jsonwebtoken` 12 and clears RUSTSEC-2026-0620. Change your own `jsonwebtoken` dependency to `"12"`, because `atomic-lti` exposes its types (`JwkSet`, `Algorithm`, `TokenData`). See [CHANGELOG.md](CHANGELOG.md#300) for details.
 
 ### PlatformStore Changes
 

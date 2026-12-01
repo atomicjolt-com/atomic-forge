@@ -21,7 +21,7 @@ chrono = "0.4"
 cookie = "0.18"
 derive_more = { version = "2", features = ["full"] }
 futures-util = "0.3"
-jsonwebtoken = "10.1"
+jsonwebtoken = "12"
 openssl = { version = "0.10", features = ["vendored"] }
 phf = { version = "0.13", features = ["macros"] }
 rand = "0.9"
