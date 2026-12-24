@@ -7,7 +7,8 @@ pub mod test_helpers {
   use crate::models::tenant::Tenant;
   use crate::models::course::Course;
   use crate::models::user::User;
-  
+  use crate::stores::tool_jwt_store::ToolJwt as DecayToolJwt;
+
   use atomic_lti::id_token::{IdToken, ContextClaim, ResourceLinkClaim};
   use atomic_lti_tool::tool_jwt::{ToolJwt, LtiContextClaim, LtiResourceLinkClaim};
   use serde_json::{json, Value as JsonValue};
@@ -301,6 +302,29 @@ pub mod test_helpers {
       resource_link: Some(LtiResourceLinkClaim {
         id: "test_resource_link".to_string(),
       }),
+    }
+  }
+
+  /// Build atomic-decay's ToolJwt claims from an ID token, mapping fields the
+  /// same way `ToolJwtStore::build_jwt` does. LtiProvisioningService takes this
+  /// type, not atomic_lti_tool's ToolJwt.
+  pub fn create_tool_jwt_from_id_token(id_token: &IdToken) -> DecayToolJwt {
+    DecayToolJwt {
+      client_id: id_token.client_id(),
+      deployment_id: id_token.deployment_id.clone(),
+      iss: "https://tool.example.com".to_string(),
+      platform_iss: id_token.iss.clone(),
+      sub: id_token.sub.clone(),
+      iat: chrono::Utc::now().timestamp(),
+      exp: (chrono::Utc::now() + chrono::Duration::minutes(300)).timestamp(),
+      names_and_roles_endpoint_url: id_token
+        .names_and_roles
+        .as_ref()
+        .map(|names_and_roles| names_and_roles.context_memberships_url.clone()),
+      deep_link_claim_data: id_token.data.clone(),
+      email: id_token.email.clone(),
+      name: id_token.name.clone(),
+      roles: id_token.roles.clone(),
     }
   }
 

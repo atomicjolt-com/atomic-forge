@@ -2,7 +2,6 @@
 /// Tests the Just-In-Time (JIT) provisioning of tenants, courses, and users
 use atomic_decay::services::lti_provisioning::LtiProvisioningService;
 use atomic_decay::tests::{setup_test_db, create_test_id_token, create_tool_jwt_from_id_token, TestContext, TestGuard};
-use serde_json::json;
 
 #[tokio::test]
 async fn test_provision_tenant_creates_new_tenant() {
@@ -27,7 +26,7 @@ async fn test_provision_tenant_creates_new_tenant() {
     .await
     .expect("Failed to provision tenant");
 
-  guard.track_tenant(tenant.id);
+  guard.track_tenant(tenant.id.into());
 
   // Verify tenant was created with correct data
   assert!(tenant.slug.len() > 0);
@@ -57,11 +56,11 @@ async fn test_provision_course_creates_new_course() {
   let user_id = ctx.unique_key("user");
   let context_id = ctx.unique_key("context");
 
-  let id_token = create_test_id_token(&issuer, &client_id, &user_id);
-  let mut jwt_claims = create_tool_jwt_from_id_token(&id_token);
+  let mut id_token = create_test_id_token(&issuer, &client_id, &user_id);
 
-  // Add context to claims
-  jwt_claims.context = Some(atomic_lti::id_token::ContextClaim {
+  // Add context to the launch. atomic-decay's ToolJwt carries no context, so
+  // the course is provisioned from the ID token's context claim.
+  id_token.context = Some(atomic_lti::id_token::ContextClaim {
     id: context_id.clone(),
     label: Some("Test Course".to_string()),
     title: Some("Test Course Title".to_string()),
@@ -69,6 +68,7 @@ async fn test_provision_course_creates_new_course() {
     validation_context: None,
     errors: None,
   });
+  let jwt_claims = create_tool_jwt_from_id_token(&id_token);
 
   let service = LtiProvisioningService::new(pool.clone());
 
@@ -77,31 +77,31 @@ async fn test_provision_course_creates_new_course() {
     .provision_tenant(&jwt_claims)
     .await
     .expect("Failed to provision tenant");
-  guard.track_tenant(tenant.id);
+  guard.track_tenant(tenant.id.into());
 
   // Provision course
   let course = service
     .provision_course(
       tenant.id,
-      jwt_claims.context.as_ref().map(|c| c.id.as_str()),
+      id_token.context.as_ref().map(|c| c.id.as_str()),
       Some("Test Course Title"),
     )
     .await
     .expect("Failed to provision course")
     .expect("Course should be created");
 
-  guard.track_course(course.id);
+  guard.track_course(course.id.into());
 
   // Verify course was created
   assert_eq!(course.tenant_id, tenant.id);
-  assert_eq!(course.lti_context_id, Some(context_id.clone()));
+  assert_eq!(course.lti_context_id, context_id);
   assert_eq!(course.title, Some("Test Course Title".to_string()));
 
   // Test idempotency - provisioning again should return same course
   let course2 = service
     .provision_course(
       tenant.id,
-      jwt_claims.context.as_ref().map(|c| c.id.as_str()),
+      id_token.context.as_ref().map(|c| c.id.as_str()),
       Some("Updated Title"),
     )
     .await
@@ -126,9 +126,9 @@ async fn test_provision_course_returns_none_when_no_context() {
   let client_id = ctx.unique_key("client");
   let user_id = ctx.unique_key("user");
 
-  let id_token = create_test_id_token(&issuer, &client_id, &user_id);
-  let mut jwt_claims = create_tool_jwt_from_id_token(&id_token);
-  jwt_claims.context = None;
+  let mut id_token = create_test_id_token(&issuer, &client_id, &user_id);
+  id_token.context = None;
+  let jwt_claims = create_tool_jwt_from_id_token(&id_token);
 
   let service = LtiProvisioningService::new(pool.clone());
 
@@ -137,7 +137,7 @@ async fn test_provision_course_returns_none_when_no_context() {
     .provision_tenant(&jwt_claims)
     .await
     .expect("Failed to provision tenant");
-  guard.track_tenant(tenant.id);
+  guard.track_tenant(tenant.id.into());
 
   // Provision course should return None
   let course = service
@@ -161,15 +161,15 @@ async fn test_provision_user_creates_new_user() {
   let client_id = ctx.unique_key("client");
   let user_id = ctx.unique_key("user");
 
-  let id_token = create_test_id_token(&issuer, &client_id, &user_id);
-  let mut jwt_claims = create_tool_jwt_from_id_token(&id_token);
+  let mut id_token = create_test_id_token(&issuer, &client_id, &user_id);
 
-  // Set user data
-  jwt_claims.email = Some("test@example.com".to_string());
-  jwt_claims.name = Some("Test User".to_string());
-  jwt_claims.roles = Some(vec![
+  // Set user data on the launch
+  id_token.email = Some("test@example.com".to_string());
+  id_token.name = Some("Test User".to_string());
+  id_token.roles = vec![
     "http://purl.imsglobal.org/vocab/lis/v2/membership#Learner".to_string(),
-  ]);
+  ];
+  let jwt_claims = create_tool_jwt_from_id_token(&id_token);
 
   let service = LtiProvisioningService::new(pool.clone());
 
@@ -178,7 +178,7 @@ async fn test_provision_user_creates_new_user() {
     .provision_tenant(&jwt_claims)
     .await
     .expect("Failed to provision tenant");
-  guard.track_tenant(tenant.id);
+  guard.track_tenant(tenant.id.into());
 
   // Provision user
   let user = service
@@ -186,13 +186,17 @@ async fn test_provision_user_creates_new_user() {
     .await
     .expect("Failed to provision user");
 
-  guard.track_user(user.id);
+  guard.track_user(user.id.into());
 
   // Verify user was created
   assert_eq!(user.tenant_id, tenant.id);
-  assert_eq!(user.lti_user_id, Some(user_id.clone()));
+  assert_eq!(user.lti_user_id, user_id);
   assert_eq!(user.email, Some("test@example.com".to_string()));
   assert_eq!(user.name, Some("Test User".to_string()));
+  assert_eq!(
+    user.roles,
+    Some(serde_json::json!(["http://purl.imsglobal.org/vocab/lis/v2/membership#Learner"]))
+  );
 
   // Test idempotency - provisioning again should return same user
   let user2 = service
@@ -217,10 +221,9 @@ async fn test_complete_provisioning_flow() {
   let user_id = ctx.unique_key("user");
   let context_id = ctx.unique_key("context");
 
-  let id_token = create_test_id_token(&issuer, &client_id, &user_id);
-  let mut jwt_claims = create_tool_jwt_from_id_token(&id_token);
+  let mut id_token = create_test_id_token(&issuer, &client_id, &user_id);
 
-  jwt_claims.context = Some(atomic_lti::id_token::ContextClaim {
+  id_token.context = Some(atomic_lti::id_token::ContextClaim {
     id: context_id.clone(),
     label: Some("Complete Test Course".to_string()),
     title: Some("Complete Test Course".to_string()),
@@ -229,11 +232,12 @@ async fn test_complete_provisioning_flow() {
     errors: None,
   });
 
-  jwt_claims.email = Some("complete@example.com".to_string());
-  jwt_claims.name = Some("Complete Test User".to_string());
-  jwt_claims.roles = Some(vec![
+  id_token.email = Some("complete@example.com".to_string());
+  id_token.name = Some("Complete Test User".to_string());
+  id_token.roles = vec![
     "http://purl.imsglobal.org/vocab/lis/v2/membership#Instructor".to_string(),
-  ]);
+  ];
+  let jwt_claims = create_tool_jwt_from_id_token(&id_token);
 
   let service = LtiProvisioningService::new(pool.clone());
 
@@ -242,24 +246,24 @@ async fn test_complete_provisioning_flow() {
     .provision_tenant(&jwt_claims)
     .await
     .expect("Failed to provision tenant");
-  guard.track_tenant(tenant.id);
+  guard.track_tenant(tenant.id.into());
 
   let course = service
     .provision_course(
       tenant.id,
-      jwt_claims.context.as_ref().map(|c| c.id.as_str()),
-      jwt_claims.context.as_ref().and_then(|c| c.title.as_deref()),
+      id_token.context.as_ref().map(|c| c.id.as_str()),
+      id_token.context.as_ref().and_then(|c| c.title.as_deref()),
     )
     .await
     .expect("Failed to provision course")
     .expect("Course should be created");
-  guard.track_course(course.id);
+  guard.track_course(course.id.into());
 
   let user = service
     .provision_user(tenant.id, &jwt_claims)
     .await
     .expect("Failed to provision user");
-  guard.track_user(user.id);
+  guard.track_user(user.id.into());
 
   // Verify all resources are correctly linked
   assert_eq!(course.tenant_id, tenant.id);
@@ -268,13 +272,13 @@ async fn test_complete_provisioning_flow() {
   // Verify tenant isolation - different client_id should create different tenant
   let client_id2 = ctx.unique_key("client2");
   let mut jwt_claims2 = jwt_claims.clone();
-  jwt_claims2.aud = vec![client_id2.clone()];
+  jwt_claims2.client_id = client_id2.clone();
 
   let tenant2 = service
     .provision_tenant(&jwt_claims2)
     .await
     .expect("Failed to provision tenant2");
-  guard.track_tenant(tenant2.id);
+  guard.track_tenant(tenant2.id.into());
 
   assert_ne!(tenant.id, tenant2.id, "Different clients should get different tenants");
   assert_eq!(tenant2.client_id, client_id2);
@@ -301,7 +305,7 @@ async fn test_tenant_slug_generation() {
     .provision_tenant(&jwt_claims)
     .await
     .expect("Failed to provision tenant");
-  guard.track_tenant(tenant.id);
+  guard.track_tenant(tenant.id.into());
 
   // Verify slug generation
   assert!(tenant.slug.contains("canvas-instructure-com"));

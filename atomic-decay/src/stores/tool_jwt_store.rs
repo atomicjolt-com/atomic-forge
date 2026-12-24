@@ -19,6 +19,14 @@ pub struct ToolJwt {
   pub names_and_roles_endpoint_url: Option<String>,
   pub platform_iss: String,
   pub deep_link_claim_data: Option<String>,
+  // Set only when the platform shares them. Tokens issued before these fields
+  // existed still decode.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub email: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub name: Option<String>,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub roles: Vec<String>,
 }
 
 pub struct ToolJwtStore {
@@ -60,6 +68,9 @@ impl JwtStore for ToolJwtStore {
       exp: (Utc::now() + Duration::minutes(300)).timestamp(),
       names_and_roles_endpoint_url,
       deep_link_claim_data: id_token.data.clone(),
+      email: id_token.email.clone(),
+      name: id_token.name.clone(),
+      roles: id_token.roles.clone(),
     };
 
     encode_using_store(&jwt, &*self.key_store).await
@@ -69,6 +80,7 @@ impl JwtStore for ToolJwtStore {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::tests::helpers::test_helpers::create_test_id_token;
   use atomic_lti::jwt::decode_using_store;
   use atomic_lti::stores::key_store::KeyStore;
   use openssl::rsa::Rsa;
@@ -121,6 +133,9 @@ mod tests {
       exp: (Utc::now() + Duration::minutes(300)).timestamp(),
       names_and_roles_endpoint_url: None,
       deep_link_claim_data: None,
+      email: None,
+      name: None,
+      roles: vec![],
     };
 
     // Generate a fresh RSA key for testing
@@ -149,6 +164,42 @@ mod tests {
   }
 
   #[tokio::test]
+  async fn test_build_jwt_carries_user_details() {
+    let kid = "test_key_1".to_string();
+    let key_store = Arc::new(MockKeyStore {
+      keys: HashMap::from([(kid.clone(), Rsa::generate(2048).unwrap())]),
+      current_kid: kid,
+    });
+    let store = ToolJwtStore {
+      key_store: key_store.clone(),
+      host: "https://tool.example.com".to_string(),
+    };
+
+    let mut id_token = create_test_id_token("https://lms.example.com", "client-1", "user-1");
+    id_token.email = Some("ada@example.com".to_string());
+    id_token.name = Some("Ada".to_string());
+    id_token.roles = vec!["Learner".to_string()];
+
+    let jwt = store.build_jwt(&id_token).await.unwrap();
+    let claims = test_decode_tool_jwt(&jwt, &*key_store).await.unwrap();
+    assert_eq!(claims.email.as_deref(), Some("ada@example.com"));
+    assert_eq!(claims.name.as_deref(), Some("Ada"));
+    assert_eq!(claims.roles, vec!["Learner".to_string()]);
+  }
+
+  #[test]
+  fn test_token_without_user_details_still_decodes() {
+    let claims: ToolJwt = serde_json::from_value(serde_json::json!({
+      "client_id": "c", "deployment_id": "d", "iss": "i", "sub": "s", "exp": 1, "iat": 1,
+      "names_and_roles_endpoint_url": null, "platform_iss": "p", "deep_link_claim_data": null
+    }))
+    .unwrap();
+    assert_eq!(claims.email, None);
+    assert_eq!(claims.name, None);
+    assert!(claims.roles.is_empty());
+  }
+
+  #[tokio::test]
   async fn test_decode_with_wrong_kid() {
     let tool_jwt = ToolJwt {
       client_id: "test_client_id".to_string(),
@@ -160,6 +211,9 @@ mod tests {
       exp: (Utc::now() + Duration::minutes(300)).timestamp(),
       names_and_roles_endpoint_url: None,
       deep_link_claim_data: None,
+      email: None,
+      name: None,
+      roles: vec![],
     };
 
     // Generate fresh RSA keys for testing

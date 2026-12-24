@@ -26,14 +26,8 @@ impl LtiProvisioningService {
   ///
   /// Tenant is uniquely identified by platform_iss + client_id combination
   pub async fn provision_tenant(&self, claims: &ToolJwt) -> Result<Tenant, AppError> {
-    let slug = self.create_tenant_slug(&claims.platform_iss, &claims.client_id);
-
-    // Try to find existing tenant by slug
-    if let Some(tenant) = Tenant::find_by_slug(&self.pool, &slug).await? {
-      return Ok(tenant);
-    }
-
-    // Try to find by platform_iss + client_id (in case slug changed)
+    // Match on the full platform_iss + client_id only. A slug holds a shortened
+    // client_id, so a slug match could return another institution's tenant.
     if let Some(tenant) =
       Tenant::find_by_platform_and_client(&self.pool, &claims.platform_iss, &claims.client_id)
         .await?
@@ -42,8 +36,9 @@ impl LtiProvisioningService {
     }
 
     // Create new tenant
+    let slug = self.create_tenant_slug(&claims.platform_iss, &claims.client_id);
     let domain = self.extract_domain(&claims.platform_iss);
-    let client_short = &claims.client_id[..8.min(claims.client_id.len())];
+    let client_short: String = claims.client_id.chars().take(8).collect();
     let name = format!("{} - {}", domain, client_short);
 
     let tenant = Tenant::create(&self.pool, &slug, &name, &claims.platform_iss, &claims.client_id)
@@ -100,14 +95,14 @@ impl LtiProvisioningService {
     }
 
     // Create new user
-    // Extract roles from claims (not yet in ToolJwt, so we'll leave as None for now)
+    let roles = (!claims.roles.is_empty()).then(|| serde_json::json!(claims.roles));
     let user = User::create(
       &self.pool,
       tenant_id,
       lti_user_id,
-      None, // email - TODO: add to ToolJwt
-      None, // name - TODO: add to ToolJwt
-      None, // roles - TODO: add to ToolJwt
+      claims.email.as_deref(),
+      claims.name.as_deref(),
+      roles.as_ref(),
     )
     .await?;
 
@@ -116,18 +111,21 @@ impl LtiProvisioningService {
 
   /// Create tenant slug from platform_iss + client_id
   ///
-  /// Format: {domain}-{client_id_prefix}
-  /// Example: "canvas-instructure-com-abc123"
+  /// Format: {domain}-{client_id_prefix}-{hash}
+  /// Example: "canvas-instructure-com-abc123xy-0123456789ab"
+  ///
+  /// The hash covers the full platform_iss and client_id, so clients that share
+  /// a prefix get different slugs. The domain is shortened to fit the 50
+  /// character column; the hash never is.
   fn create_tenant_slug(&self, platform_iss: &str, client_id: &str) -> String {
-    let domain = self.extract_domain(platform_iss);
-    let client_hash = &client_id[..8.min(client_id.len())];
+    let digest = openssl::sha::sha256(format!("{platform_iss}\n{client_id}").as_bytes());
+    let hash: String = digest[..6].iter().map(|b| format!("{b:02x}")).collect();
+    let client_prefix: String = client_id.chars().take(8).collect();
+    let domain: String = self.extract_domain(platform_iss).chars().take(28).collect();
 
-    format!("{}-{}", domain, client_hash)
+    format!("{domain}-{client_prefix}-{hash}")
       .to_lowercase()
       .replace('.', "-")
-      .chars()
-      .take(50)
-      .collect()
   }
 
   /// Extract domain from platform issuer URL
@@ -160,6 +158,9 @@ mod tests {
       names_and_roles_endpoint_url: None,
       platform_iss: platform_iss.to_string(),
       deep_link_claim_data: None,
+      email: None,
+      name: None,
+      roles: vec![],
     }
   }
 
@@ -178,7 +179,7 @@ mod tests {
     let tenant1 = service.provision_tenant(&claims).await.unwrap();
     assert_eq!(tenant1.platform_iss, "https://canvas.instructure.com");
     assert_eq!(tenant1.client_id, "test-client-123");
-    assert_eq!(tenant1.slug, "canvas-instructure-com-test-cli");
+    assert!(tenant1.slug.starts_with("canvas-instructure-com-test-cli-"));
 
     // Second provision should return same tenant
     let tenant2 = service.provision_tenant(&claims).await.unwrap();
@@ -192,16 +193,55 @@ mod tests {
     let service = LtiProvisioningService::new(pool);
 
     let slug = service.create_tenant_slug("https://canvas.instructure.com", "abc123xyz");
-    assert_eq!(slug, "canvas-instructure-com-abc123xy");
+    assert_eq!(slug, "canvas-instructure-com-abc123xy-89649d0a77e4");
 
     let slug2 = service.create_tenant_slug("https://blackboard.com", "short");
-    assert_eq!(slug2, "blackboard-com-short");
+    assert_eq!(slug2, "blackboard-com-short-511985e66684");
 
     // Test slug truncation
     let long_domain = "https://very.long.subdomain.example.com";
     let long_client = "verylongclientid12345";
     let slug3 = service.create_tenant_slug(long_domain, long_client);
     assert!(slug3.len() <= 50);
+
+    // Truncation must not remove the part that makes the slug unique
+    let slug4 = service.create_tenant_slug(long_domain, "verylongclientid67890");
+    assert!(slug4.len() <= 50);
+    assert_ne!(slug3, slug4);
+  }
+
+  #[tokio::test]
+  async fn test_client_ids_with_same_prefix_get_different_tenants() {
+    let pool = setup_test_db().await;
+    let service = LtiProvisioningService::new(pool.clone());
+
+    // Canvas client ids are long numbers that often start the same way
+    let iss = "https://canvas.instructure.com";
+    let claims1 = create_test_claims(iss, "170000000000001", "user-1");
+    let claims2 = create_test_claims(iss, "170000000000002", "user-1");
+
+    let tenant1 = service.provision_tenant(&claims1).await.unwrap();
+    let tenant2 = service.provision_tenant(&claims2).await.unwrap();
+
+    assert_ne!(tenant1.id, tenant2.id);
+    assert_ne!(tenant1.slug, tenant2.slug);
+    assert_eq!(tenant2.client_id, "170000000000002");
+  }
+
+  #[tokio::test]
+  async fn test_existing_tenant_keeps_its_old_slug() {
+    let pool = setup_test_db().await;
+    let service = LtiProvisioningService::new(pool.clone());
+
+    // A tenant created before slugs ended in a hash
+    let run = uuid::Uuid::new_v4().simple().to_string();
+    let iss = format!("https://{run}.example.com");
+    let old = Tenant::create(&pool, &run, "Old tenant", &iss, "client-1").await.unwrap();
+
+    let claims = create_test_claims(&iss, "client-1", "user-1");
+    let found = service.provision_tenant(&claims).await.unwrap();
+    assert_eq!(found.id, old.id);
+    assert_eq!(found.slug, run);
   }
 
   #[tokio::test]
