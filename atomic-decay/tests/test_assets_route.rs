@@ -1,6 +1,6 @@
 #[cfg(test)]
 mod tests {
-  use atomic_decay::handlers::assets::serve_file;
+  use atomic_decay::handlers::assets::{get_assets, serve_file};
   use axum::extract::Path;
   use axum::http::StatusCode;
 
@@ -29,14 +29,17 @@ mod tests {
 
   #[tokio::test]
   async fn test_serve_nested_js_file() {
-    // Test that nested files like js/app-*.js can be served
-    let response = serve_file(Path("js/app-bGGBBC1E.js".to_string())).await;
+    // Test that nested files like js/app-*.js can be served. The name has a
+    // build hash in it, so read it from the manifest.
+    let assets = get_assets();
+    let app_js = assets
+      .get("app.ts")
+      .expect("assets.json should list app.ts")
+      .trim_start_matches("/assets/")
+      .to_string();
+    let response = serve_file(Path(app_js.clone())).await;
     let (parts, _body) = response.into_parts();
 
-    assert_eq!(
-      parts.status,
-      StatusCode::OK,
-      "js/app-bGGBBC1E.js should be found"
-    );
+    assert_eq!(parts.status, StatusCode::OK, "{app_js} should be found");
   }
 }

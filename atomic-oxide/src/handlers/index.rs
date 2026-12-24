@@ -8,7 +8,8 @@ pub async fn index(req: HttpRequest) -> impl Responder {
   let host = connection_info.host();
   let registration_url = format!("{}://{}/lti/register", scheme, host);
 
-  let html = format!(r#"<!DOCTYPE html>
+  let html = format!(
+    r#"<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
@@ -251,7 +252,9 @@ pub async fn index(req: HttpRequest) -> impl Responder {
     }}
   </script>
 </body>
-</html>"#, registration_url);
+</html>"#,
+    registration_url
+  );
 
   HttpResponse::Ok()
     .content_type("text/html; charset=utf-8")

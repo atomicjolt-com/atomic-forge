@@ -121,7 +121,9 @@ impl LtiRegistration {
   pub fn list(conn: &mut PgConnection) -> Result<Vec<Self>, diesel::result::Error> {
     use crate::schema::lti_registrations::dsl::*;
 
-    lti_registrations.order(created_at.desc()).load::<Self>(conn)
+    lti_registrations
+      .order(created_at.desc())
+      .load::<Self>(conn)
   }
 
   /// Check if this registration supports a specific placement

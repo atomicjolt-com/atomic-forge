@@ -30,7 +30,7 @@ async fn create_test_app_state() -> Arc<AppState> {
 fn create_test_app(state: Arc<AppState>) -> Router {
   let key_store = state.key_store.clone();
   Router::new()
-    .merge(routes::routes(key_store))
+    .merge(routes::routes(key_store, &state))
     .with_state(state)
 }
 

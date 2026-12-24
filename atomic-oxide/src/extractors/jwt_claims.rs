@@ -13,6 +13,8 @@ pub struct JwtClaims {
   pub claims: ToolJwt,
 }
 
+// Helpers for handlers to use. No handler calls them yet.
+#[allow(dead_code)]
 impl JwtClaims {
   pub fn client_id(&self) -> &str {
     &self.claims.client_id

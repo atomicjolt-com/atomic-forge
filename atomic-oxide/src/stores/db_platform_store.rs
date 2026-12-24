@@ -154,8 +154,8 @@ impl PlatformStore for DBPlatformStore {
   async fn list(&self) -> Result<Vec<PlatformData>, PlatformError> {
     let mut conn = get_connection(&self.pool)?;
 
-    let platforms = LtiPlatform::list(&mut conn)
-      .map_err(|e| PlatformError::InvalidIss(e.to_string()))?;
+    let platforms =
+      LtiPlatform::list(&mut conn).map_err(|e| PlatformError::InvalidIss(e.to_string()))?;
 
     Ok(
       platforms
@@ -185,7 +185,7 @@ mod tests {
 
     // Use unique issuer to avoid conflicts
     let unique_suffix = uuid::Uuid::new_v4();
-    
+
     // Test create
     let platform_data = PlatformData {
       issuer: format!("https://test-crud-{}.example.com", unique_suffix),
@@ -224,7 +224,9 @@ mod tests {
     // Test list
     let all_platforms = store.list().await.unwrap();
     assert!(!all_platforms.is_empty());
-    assert!(all_platforms.iter().any(|p| p.issuer == platform_data.issuer));
+    assert!(all_platforms
+      .iter()
+      .any(|p| p.issuer == platform_data.issuer));
 
     // Test delete
     store.delete(&platform_data.issuer).await.unwrap();
@@ -238,7 +240,7 @@ mod tests {
 
     // Use unique issuer to avoid conflicts
     let unique_suffix = uuid::Uuid::new_v4();
-    
+
     // Create a platform first
     let platform_data = PlatformData {
       issuer: format!("https://test-compat-{}.example.com", unique_suffix),

@@ -8,6 +8,8 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  # atomic-oxide/.cargo/config.toml builds for macOS by default. This overrides it.
+  CARGO_BUILD_TARGET: x86_64-unknown-linux-gnu
 
 jobs:
   test:
@@ -37,6 +39,23 @@ jobs:
         toolchain: stable
         override: true
 
+    # Runs before the migrations, because diesel rewrites src/schema.rs.
+    - name: Check formatting
+      working-directory: ./atomic-oxide
+      run: cargo fmt -- --check
+
+    - name: Install Node
+      uses: actions/setup-node@v4
+      with:
+        node-version: 24
+
+    # The app embeds src/assets/js when it compiles, and git ignores that folder.
+    - name: Build frontend
+      working-directory: ./atomic-oxide
+      run: |
+        npm ci
+        npm run build
+
     - name: Cache cargo dependencies
       uses: actions/cache@v3
       with:
@@ -65,10 +84,6 @@ jobs:
       env:
         TEST_DATABASE_URL: postgres://postgres:password@localhost:5432/atomic_oxide_test
       run: cargo test --verbose
-
-    - name: Check formatting
-      working-directory: ./atomic-oxide
-      run: cargo fmt -- --check
 
     - name: Run clippy
       working-directory: ./atomic-oxide

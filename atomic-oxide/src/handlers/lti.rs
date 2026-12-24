@@ -1,15 +1,14 @@
 use crate::stores::db_dynamic_registration::DBDynamicRegistrationStore;
 use crate::stores::db_key_store::DBKeyStore;
 use crate::stores::db_oidc_state_store::DBOIDCStateStore;
+use crate::stores::db_platform_store::DBPlatformStore;
 use crate::stores::tool_jwt_store::ToolJwtStore;
 use crate::AppState;
-use std::sync::Arc;
 use actix_web::{get, post, web, HttpRequest, Responder};
 use atomic_lti::dynamic_registration::{
   DynamicRegistrationFinishParams, DynamicRegistrationParams,
 };
 use atomic_lti::id_token::IdToken;
-use crate::stores::db_platform_store::DBPlatformStore;
 use atomic_lti_tool::errors::AtomicToolError;
 use atomic_lti_tool::handlers::dynamic_registration::{
   dynamic_registration_finish, dynamic_registration_init,
@@ -18,6 +17,7 @@ use atomic_lti_tool::handlers::init::{init, InitParams};
 use atomic_lti_tool::handlers::jwks::jwks as lti_jwks;
 use atomic_lti_tool::handlers::launch::{launch as lti_launch, LaunchParams};
 use atomic_lti_tool::handlers::redirect::{redirect as lti_redirect, RedirectParams};
+use std::sync::Arc;
 
 pub fn lti_routes(app: &mut web::ServiceConfig) {
   app.service(

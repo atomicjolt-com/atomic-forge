@@ -39,6 +39,14 @@ mod tests {
   use super::*;
   use axum::http::StatusCode;
 
+  // Built JS names include a content hash that changes every build, so read
+  // the current name from the manifest instead of hardcoding it.
+  fn built_app_js() -> String {
+    let assets = get_assets();
+    let path = assets.get("app.ts").expect("assets.json should list app.ts");
+    path.trim_start_matches("/assets/").to_string()
+  }
+
   #[test]
   fn test_get_assets() {
     let assets = get_assets();
@@ -147,7 +155,7 @@ mod tests {
 
   #[tokio::test]
   async fn test_serve_javascript_file_content_type() {
-    let response = serve_file(Path("js/app-bGGBBC1E.js".to_string())).await;
+    let response = serve_file(Path(built_app_js())).await;
 
     let (parts, _body) = response.into_parts();
     assert_eq!(parts.status, StatusCode::OK);

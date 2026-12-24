@@ -1,8 +1,8 @@
-use std::sync::atomic::{AtomicU32, Ordering};
-use uuid::Uuid;
+use crate::db::Pool;
 use diesel::prelude::*;
 use diesel::r2d2::{self, ConnectionManager};
-use crate::db::Pool;
+use std::sync::atomic::{AtomicU32, Ordering};
+use uuid::Uuid;
 
 // Global counter for unique test IDs
 static TEST_COUNTER: AtomicU32 = AtomicU32::new(0);
@@ -115,7 +115,9 @@ impl TestCleanup {
 
     // Users first (they reference tenants)
     if !self.user_ids.is_empty() {
-      let ids_str = self.user_ids.iter()
+      let ids_str = self
+        .user_ids
+        .iter()
         .map(|id| id.to_string())
         .collect::<Vec<_>>()
         .join(",");
@@ -125,7 +127,9 @@ impl TestCleanup {
 
     // Courses (they reference tenants)
     if !self.course_ids.is_empty() {
-      let ids_str = self.course_ids.iter()
+      let ids_str = self
+        .course_ids
+        .iter()
         .map(|id| id.to_string())
         .collect::<Vec<_>>()
         .join(",");
@@ -135,7 +139,9 @@ impl TestCleanup {
 
     // Tenants
     if !self.tenant_ids.is_empty() {
-      let ids_str = self.tenant_ids.iter()
+      let ids_str = self
+        .tenant_ids
+        .iter()
         .map(|id| id.to_string())
         .collect::<Vec<_>>()
         .join(",");
@@ -145,7 +151,9 @@ impl TestCleanup {
 
     // Registrations (they have FK to platforms)
     if !self.registration_ids.is_empty() {
-      let ids_str = self.registration_ids.iter()
+      let ids_str = self
+        .registration_ids
+        .iter()
         .map(|id| id.to_string())
         .collect::<Vec<_>>()
         .join(",");
@@ -155,7 +163,9 @@ impl TestCleanup {
 
     // Platforms
     if !self.platform_ids.is_empty() {
-      let ids_str = self.platform_ids.iter()
+      let ids_str = self
+        .platform_ids
+        .iter()
         .map(|id| id.to_string())
         .collect::<Vec<_>>()
         .join(",");
@@ -165,7 +175,9 @@ impl TestCleanup {
 
     // Keys
     if !self.key_ids.is_empty() {
-      let ids_str = self.key_ids.iter()
+      let ids_str = self
+        .key_ids
+        .iter()
         .map(|id| id.to_string())
         .collect::<Vec<_>>()
         .join(",");

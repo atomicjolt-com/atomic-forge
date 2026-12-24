@@ -93,11 +93,28 @@ mod tests {
     // Seed platforms
     seed_platforms(&pool).await.unwrap();
 
-    // Verify all platforms were created
+    // Verify all platforms were created. Other tests add platforms to the
+    // same database in parallel, so count only the seeded issuers.
     let store = DBPlatformStore::new(pool.clone());
+    let seeded_count = |platforms: &[_]| {
+      platforms
+        .iter()
+        .filter(|p: &&PlatformData| PLATFORM_DATA.iter().any(|(iss, ..)| *iss == p.issuer))
+        .count()
+    };
     let platforms = store.list().await.unwrap();
+    assert_eq!(seeded_count(&platforms), PLATFORM_DATA.len());
 
-    assert_eq!(platforms.len(), PLATFORM_DATA.len());
+    for &(issuer, jwks_url, token_url, oidc_url) in PLATFORM_DATA {
+      let platform = store
+        .find_by_iss(issuer)
+        .await
+        .unwrap()
+        .unwrap_or_else(|| panic!("{issuer} should be seeded"));
+      assert_eq!(platform.jwks_url, jwks_url);
+      assert_eq!(platform.token_url, token_url);
+      assert_eq!(platform.oidc_url, oidc_url);
+    }
 
     // Verify specific platform data
     let canvas = store
@@ -116,6 +133,6 @@ mod tests {
 
     // Verify count hasn't changed
     let platforms_after = store.list().await.unwrap();
-    assert_eq!(platforms_after.len(), PLATFORM_DATA.len());
+    assert_eq!(seeded_count(&platforms_after), PLATFORM_DATA.len());
   }
 }
