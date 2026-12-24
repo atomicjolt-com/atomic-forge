@@ -1,9 +1,9 @@
 use crate::db::Pool;
 use crate::models::key::Key;
+use async_trait::async_trait;
 use atomic_lti::errors::SecureError;
 use atomic_lti::secure::{decrypt_rsa_private_key, generate_rsa_key_pair};
 use atomic_lti::stores::key_store::KeyStore;
-use async_trait::async_trait;
 use openssl::rsa::Rsa;
 use std::collections::HashMap;
 

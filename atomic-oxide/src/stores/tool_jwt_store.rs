@@ -1,9 +1,9 @@
+use async_trait::async_trait;
 use atomic_lti::errors::SecureError;
 use atomic_lti::id_token::IdToken;
 use atomic_lti::jwt::encode_using_store;
 use atomic_lti::stores::jwt_store::JwtStore;
 use atomic_lti::stores::key_store::KeyStore;
-use async_trait::async_trait;
 use chrono::{Duration, Utc};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -81,11 +81,15 @@ mod tests {
     let key_store = MockKeyStore::default();
 
     // Test encoding
-    let encoded_jwt = encode_using_store(&tool_jwt, &key_store).await.expect("Failed to encode JWT");
+    let encoded_jwt = encode_using_store(&tool_jwt, &key_store)
+      .await
+      .expect("Failed to encode JWT");
     assert!(!encoded_jwt.is_empty());
 
     // Test decoding
-    let decoded_jwt = test_decode_tool_jwt(&encoded_jwt, &key_store).await.unwrap();
+    let decoded_jwt = test_decode_tool_jwt(&encoded_jwt, &key_store)
+      .await
+      .unwrap();
     assert_eq!(decoded_jwt.iss, tool_jwt.iss);
   }
 
@@ -105,7 +109,9 @@ mod tests {
     let key_store = MockKeyStore::default();
 
     // Encode
-    let encoded_jwt = encode_using_store(&tool_jwt, &key_store).await.expect("Failed to encode JWT");
+    let encoded_jwt = encode_using_store(&tool_jwt, &key_store)
+      .await
+      .expect("Failed to encode JWT");
 
     // Decode with a different key store
     let key_store_too = MockKeyStore::default();

@@ -36,7 +36,10 @@ mod tests {
     for (key, value) in [
       ("HOST", "127.0.0.1"),
       ("PORT", "8080"),
-      ("DATABASE_URL", "postgres://localhost/unused_by_config_tests"),
+      (
+        "DATABASE_URL",
+        "postgres://localhost/unused_by_config_tests",
+      ),
     ] {
       if std::env::var(key).is_err() {
         std::env::set_var(key, value);

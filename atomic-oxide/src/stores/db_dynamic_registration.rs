@@ -1,5 +1,6 @@
 use crate::db::Pool;
 use crate::defines;
+use async_trait::async_trait;
 use atomic_lti::{
   dynamic_registration::{
     lti_message::LtiMessage,
@@ -10,9 +11,10 @@ use atomic_lti::{
   stores::dynamic_registration_store::DynamicRegistrationStore,
 };
 use atomic_lti_tool::html::{dynamic_registration_complete_html, dynamic_registration_init_html};
-use async_trait::async_trait;
 
 pub struct DBDynamicRegistrationStore {
+  // Unused until handle_platform_response saves the registration (see its TODO).
+  #[allow(dead_code)]
   pub pool: Pool,
 }
 

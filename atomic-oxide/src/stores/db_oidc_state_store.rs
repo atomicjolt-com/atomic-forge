@@ -1,9 +1,9 @@
 use crate::db::Pool;
 use crate::models::oidc_state::OIDCState;
+use async_trait::async_trait;
 use atomic_lti::errors::OIDCError;
 use atomic_lti::secure::generate_secure_string;
 use atomic_lti::stores::oidc_state_store::{OIDCStateData, OIDCStateStore};
-use async_trait::async_trait;
 use std::sync::Arc;
 
 pub struct DBOIDCStateStore {
@@ -61,14 +61,20 @@ impl DBOIDCStateStore {
     let oidc_state: OIDCState =
       OIDCState::create(pool, &state, &nonce).map_err(|e| OIDCError::StoreError(e.to_string()))?;
 
-    Ok(Self { pool: Arc::new(pool.clone()), oidc_state })
+    Ok(Self {
+      pool: Arc::new(pool.clone()),
+      oidc_state,
+    })
   }
 
   pub fn init(pool: &Pool, state: &str) -> std::result::Result<Self, OIDCError> {
     let oidc_state: OIDCState =
       OIDCState::find_by_state(pool, state).map_err(|e| OIDCError::StateInvalid(e.to_string()))?;
 
-    Ok(Self { pool: Arc::new(pool.clone()), oidc_state })
+    Ok(Self {
+      pool: Arc::new(pool.clone()),
+      oidc_state,
+    })
   }
 }
 
@@ -82,8 +88,9 @@ mod tests {
     let pool = get_pool();
     let oidc_state_store = DBOIDCStateStore::create(&pool).expect("Expected state to be created");
 
-    let loaded_oidc_state_store = DBOIDCStateStore::init(&pool, &oidc_state_store.get_state().await)
-      .expect("Failed to initialize state");
+    let loaded_oidc_state_store =
+      DBOIDCStateStore::init(&pool, &oidc_state_store.get_state().await)
+        .expect("Failed to initialize state");
 
     assert_eq!(
       oidc_state_store.get_state().await,

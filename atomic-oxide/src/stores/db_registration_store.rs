@@ -4,10 +4,13 @@ use async_trait::async_trait;
 use atomic_lti::errors::RegistrationError;
 use atomic_lti::stores::registration_store::{RegistrationData, RegistrationStore};
 
+// Not used yet: dynamic registration does not save to the database in this app.
+#[allow(dead_code)]
 pub struct DBRegistrationStore {
   pool: Pool,
 }
 
+#[allow(dead_code)]
 impl DBRegistrationStore {
   pub fn new(pool: Pool) -> Self {
     Self { pool }
@@ -35,8 +38,8 @@ impl RegistrationStore for DBRegistrationStore {
     &self,
     client_id: &str,
   ) -> Result<Option<RegistrationData>, RegistrationError> {
-    let mut conn = get_connection(&self.pool)
-      .map_err(|e| RegistrationError::DatabaseError(e.to_string()))?;
+    let mut conn =
+      get_connection(&self.pool).map_err(|e| RegistrationError::DatabaseError(e.to_string()))?;
 
     let registration = LtiRegistration::find_by_client_id(&mut conn, client_id)
       .map_err(|e| RegistrationError::DatabaseError(e.to_string()))?;
@@ -49,8 +52,8 @@ impl RegistrationStore for DBRegistrationStore {
     platform_id: i32,
     client_id: &str,
   ) -> Result<Option<RegistrationData>, RegistrationError> {
-    let mut conn = get_connection(&self.pool)
-      .map_err(|e| RegistrationError::DatabaseError(e.to_string()))?;
+    let mut conn =
+      get_connection(&self.pool).map_err(|e| RegistrationError::DatabaseError(e.to_string()))?;
 
     let registration =
       LtiRegistration::find_by_platform_and_client(&mut conn, platform_id as i64, client_id)
@@ -71,8 +74,8 @@ impl RegistrationStore for DBRegistrationStore {
       )));
     }
 
-    let mut conn = get_connection(&self.pool)
-      .map_err(|e| RegistrationError::DatabaseError(e.to_string()))?;
+    let mut conn =
+      get_connection(&self.pool).map_err(|e| RegistrationError::DatabaseError(e.to_string()))?;
 
     let new_registration = NewLtiRegistration {
       platform_id: registration.platform_id as i64,
@@ -97,13 +100,16 @@ impl RegistrationStore for DBRegistrationStore {
     client_id: &str,
     status: &str,
   ) -> Result<RegistrationData, RegistrationError> {
-    let mut conn = get_connection(&self.pool)
-      .map_err(|e| RegistrationError::DatabaseError(e.to_string()))?;
+    let mut conn =
+      get_connection(&self.pool).map_err(|e| RegistrationError::DatabaseError(e.to_string()))?;
 
     let registration = LtiRegistration::find_by_client_id(&mut conn, client_id)
       .map_err(|e| RegistrationError::DatabaseError(e.to_string()))?
       .ok_or_else(|| {
-        RegistrationError::NotFound(format!("Registration with client_id {} not found", client_id))
+        RegistrationError::NotFound(format!(
+          "Registration with client_id {} not found",
+          client_id
+        ))
       })?;
 
     let updated = registration
@@ -118,13 +124,16 @@ impl RegistrationStore for DBRegistrationStore {
     client_id: &str,
     capabilities: serde_json::Value,
   ) -> Result<RegistrationData, RegistrationError> {
-    let mut conn = get_connection(&self.pool)
-      .map_err(|e| RegistrationError::DatabaseError(e.to_string()))?;
+    let mut conn =
+      get_connection(&self.pool).map_err(|e| RegistrationError::DatabaseError(e.to_string()))?;
 
     let registration = LtiRegistration::find_by_client_id(&mut conn, client_id)
       .map_err(|e| RegistrationError::DatabaseError(e.to_string()))?
       .ok_or_else(|| {
-        RegistrationError::NotFound(format!("Registration with client_id {} not found", client_id))
+        RegistrationError::NotFound(format!(
+          "Registration with client_id {} not found",
+          client_id
+        ))
       })?;
 
     let updated = registration
@@ -149,7 +158,10 @@ mod tests {
     // Create a test platform
     let unique_suffix = uuid::Uuid::new_v4();
     let new_platform = NewLtiPlatform {
-      issuer: &format!("https://test-registration-store-{}.example.com", unique_suffix),
+      issuer: &format!(
+        "https://test-registration-store-{}.example.com",
+        unique_suffix
+      ),
       name: Some("Test Platform"),
       jwks_url: "https://test.example.com/jwks",
       token_url: "https://test.example.com/token",
@@ -300,17 +312,10 @@ mod tests {
 
     store.create(registration_data).await.unwrap();
 
-    let updated = store
-      .update_status(&client_id, "active")
-      .await
-      .unwrap();
+    let updated = store.update_status(&client_id, "active").await.unwrap();
     assert_eq!(updated.status, "active");
 
-    let found = store
-      .find_by_client_id(&client_id)
-      .await
-      .unwrap()
-      .unwrap();
+    let found = store.find_by_client_id(&client_id).await.unwrap().unwrap();
     assert_eq!(found.status, "active");
   }
 
@@ -348,11 +353,7 @@ mod tests {
       .unwrap();
     assert_eq!(updated.capabilities, Some(new_capabilities.clone()));
 
-    let found = store
-      .find_by_client_id(&client_id)
-      .await
-      .unwrap()
-      .unwrap();
+    let found = store.find_by_client_id(&client_id).await.unwrap().unwrap();
     assert_eq!(found.capabilities, Some(new_capabilities));
   }
 

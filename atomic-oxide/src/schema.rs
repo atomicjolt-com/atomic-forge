@@ -54,9 +54,4 @@ diesel::table! {
 
 diesel::joinable!(lti_registrations -> lti_platforms (platform_id));
 
-diesel::allow_tables_to_appear_in_same_query!(
-    keys,
-    lti_platforms,
-    lti_registrations,
-    oidc_states,
-);
+diesel::allow_tables_to_appear_in_same_query!(keys, lti_platforms, lti_registrations, oidc_states,);
