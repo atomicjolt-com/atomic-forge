@@ -1,6 +1,6 @@
 [package]
 name = "atomic-lti-tool"
-version = "2.2.0"
+version = "3.0.0"
 authors = ["Justin Ball <justin.ball@atomicjolt.com>"]
 edition = "2021"
 description = "LTI Tool related functionality"
@@ -14,7 +14,7 @@ readme = "README.md"
 [dependencies]
 actix-web = "4.11"
 async-trait = "0.1"
-atomic-lti = { path = "../atomic-lti" }
+atomic-lti = { path = "../atomic-lti", version = "3.0.0" }
 base64 = "0.22"
 cached = { version = "0.56", features = ["async"] }
 chrono = "0.4"
@@ -35,6 +35,6 @@ url = "2.5"
 uuid = { version = "1.8", features = ["v4", "fast-rng", "macro-diagnostics"] }
 
 [dev-dependencies]
-atomic-lti-test = { path = "../atomic-lti-test", version = "2.1.0" }
+atomic-lti-test = { path = "../atomic-lti-test", version = "3.0.0" }
 mockito = "1.7"
 tokio = "1.40"

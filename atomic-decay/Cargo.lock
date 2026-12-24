@@ -399,7 +399,7 @@ dependencies = [
 
 [[package]]
 name = "atomic-lti-test"
-version = "2.1.0"
+version = "3.0.0"
 dependencies = [
  "async-trait",
  "atomic-lti",
@@ -417,7 +417,7 @@ dependencies = [
 
 [[package]]
 name = "atomic-lti-tool"
-version = "2.2.0"
+version = "3.0.0"
 dependencies = [
  "actix-web",
  "async-trait",
@@ -444,7 +444,7 @@ dependencies = [
 
 [[package]]
 name = "atomic-lti-tool-axum"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "async-trait",
  "atomic-lti",

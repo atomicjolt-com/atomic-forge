@@ -21,7 +21,7 @@ Add to your `Cargo.toml`:
 
 ```toml
 [dev-dependencies]
-atomic-lti-test = "2.1.0"
+atomic-lti-test = "3.0.0"
 ```
 
 ## Features
