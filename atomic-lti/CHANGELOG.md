@@ -19,6 +19,13 @@ All notable changes to `atomic-lti` are listed here. Versions follow [Semantic V
 
 To upgrade, change your own `jsonwebtoken` dependency to `"12"`. If you `match` on `jsonwebtoken::Algorithm`, add a `_` arm, because `Algorithm` is now `#[non_exhaustive]`.
 
+Dynamic registration also changed:
+
+- `DynamicRegistrationStore::handle_platform_response` takes a new first argument, `platform_config: &PlatformConfiguration`.
+- `DynamicRegistrationStore::registration_html` takes a new last argument, `openid_configuration_url: &str`.
+- `placements` on a dynamic registration LTI message is now `Option<Vec<String>>` (was `Vec<String>`).
+- `DynamicRegistrationFinishParams` has a new field, `openid_configuration: Option<String>`.
+
 ### Security
 
 Clears [RUSTSEC-2026-0620](https://rustsec.org/advisories/RUSTSEC-2026-0620.html) in `curve25519-dalek` 4.1.3. `jsonwebtoken` 12 uses `ed25519-dalek` 3, which pulls in `curve25519-dalek` 5.x. The old copy no longer enters your dependency tree through `atomic-lti`.

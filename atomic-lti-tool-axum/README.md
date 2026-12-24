@@ -53,8 +53,8 @@ Add this to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-atomic-lti-tool-axum = { path = "../atomic-lti-tool-axum" }
-atomic-lti = { path = "../atomic-lti" }
+atomic-lti-tool-axum = "2.0.0"
+atomic-lti = "3.0.0"
 axum = "0.8"
 tokio = { version = "1.0", features = ["full"] }
 ```

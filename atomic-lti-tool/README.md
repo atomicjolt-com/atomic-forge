@@ -31,8 +31,8 @@ Add to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-atomic-lti-tool = { path = "../atomic-lti-tool" }
-atomic-lti = { path = "../atomic-lti" }
+atomic-lti-tool = "3.0.0"
+atomic-lti = "3.0.0"
 ```
 
 ## Enhanced ToolJwt Structure

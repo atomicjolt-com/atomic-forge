@@ -1,6 +1,6 @@
 [package]
 name = "atomic-lti-tool-axum"
-version = "1.0.0"
+version = "2.0.0"
 edition = "2021"
 authors = ["Justin Ball <justin.ball@atomicjolt.com>"]
 description = "LTI Tool related functionality for Axum"
@@ -13,8 +13,8 @@ keywords = ["lti", "education", "learning", "ims", "oauth"]
 categories = ["web-programming", "authentication"]
 
 [dependencies]
-atomic-lti = { path = "../atomic-lti" }
-atomic-lti-tool = { path = "../atomic-lti-tool" }
+atomic-lti = { path = "../atomic-lti", version = "3.0.0" }
+atomic-lti-tool = { path = "../atomic-lti-tool", version = "3.0.0" }
 axum = "0.8"
 axum-extra = { version = "0.10", features = ["cookie"] }
 tower = "0.5"
@@ -41,7 +41,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 url = "2.5"
 
 [dev-dependencies]
-atomic-lti-test = { path = "../atomic-lti-test" }
+atomic-lti-test = { path = "../atomic-lti-test", version = "3.0.0" }
 axum-test = "18.2"
 tower-service = "0.3"
 http-body-util = "0.1"
