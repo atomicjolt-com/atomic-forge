@@ -76,7 +76,7 @@ setup: ## Complete development setup
 	$(call print_success,"Starting Docker services")
 	@cd .. && docker-compose up -d postgres
 	$(call print_warning,"Waiting for PostgreSQL")
-	@until cd .. && docker-compose exec -T postgres pg_isready -U postgres > /dev/null 2>&1; do sleep 1; done
+	@until docker exec atomic-forge-postgres pg_isready -U postgres > /dev/null 2>&1; do sleep 1; done
 	$(call print_success,"Running database migrations")
 	@diesel setup || echo "Database might already exist"
 	@diesel migration run
@@ -332,10 +332,12 @@ test-ensure-ready:
 	@# Check if PostgreSQL is running
 	@if ! docker exec atomic-forge-postgres pg_isready -U postgres >/dev/null 2>&1; then \
 		echo "$(YELLOW)⚠ PostgreSQL not running, starting it...$(NC)"; \
-		cd .. && docker-compose up -d postgres; \
+		(cd .. && docker-compose up -d postgres) || { echo "$(RED)✗ Could not start PostgreSQL. Is Docker running?$(NC)"; exit 1; }; \
 		echo "$(YELLOW)⚠ Waiting for PostgreSQL to be ready...$(NC)"; \
-		sleep 5; \
-		until cd .. && docker-compose exec -T postgres pg_isready -U postgres >/dev/null 2>&1; do \
+		tries=0; \
+		until docker exec atomic-forge-postgres pg_isready -U postgres >/dev/null 2>&1; do \
+			tries=$$((tries + 1)); \
+			if [ $$tries -ge 60 ]; then echo "$(RED)✗ PostgreSQL did not start in time$(NC)"; exit 1; fi; \
 			sleep 1; \
 		done; \
 	fi
@@ -346,9 +348,10 @@ test-ensure-ready:
 	fi
 	@# Run migrations with error handling
 	@echo "$(YELLOW)⚠ Ensuring migrations are up to date...$(NC)"
-	@if ! diesel migration run --database-url "$(DATABASE_URL)" 2>/dev/null; then \
-		echo "$(YELLOW)⚠ Migration error detected, resetting database...$(NC)"; \
-		diesel database reset --database-url "$(DATABASE_URL)"; \
+	@if ! diesel migration run --database-url "$(DATABASE_URL)"; then \
+		echo "$(RED)✗ Migrations failed (see the error above). Nothing was reset.$(NC)"; \
+		echo "  To delete and recreate this database, run: make db-reset"; \
+		exit 1; \
 	fi
 	@# Ensure test database exists
 	@if ! PGPASSWORD=$(DB_PASSWORD) psql -h localhost -p 5433 -U postgres -lqt 2>/dev/null | cut -d '|' -f 1 | grep -qw atomic_oxide_test; then \
