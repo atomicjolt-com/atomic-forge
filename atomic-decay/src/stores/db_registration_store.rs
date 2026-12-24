@@ -133,15 +133,24 @@ mod tests {
   use crate::tests::helpers::test_helpers::setup_test_db;
   use serde_json::json;
 
+  // Tests share one database and rows are not cleaned up, so client ids get a
+  // per-run suffix. Without it, a second run fails with AlreadyExists.
+  fn cid(name: &str) -> String {
+    static RUN_ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let run_id = RUN_ID.get_or_init(|| uuid::Uuid::new_v4().to_string());
+    format!("{name}-{run_id}")
+  }
+
   async fn setup_test_platform(pool: &PgPool) -> i32 {
-    // Create a test platform
+    // Each call needs its own issuer: `lti_platforms.issuer` is unique.
+    let issuer = format!("https://{}.test-registration-store.example.com", uuid::Uuid::new_v4());
     let platform = LtiPlatform::create(
       pool,
-      "https://test-registration-store.example.com",
+      &issuer,
       Some("Test Platform"),
-      "https://test-registration-store.example.com/jwks",
-      "https://test-registration-store.example.com/token",
-      "https://test-registration-store.example.com/oidc",
+      &format!("{issuer}/jwks"),
+      &format!("{issuer}/token"),
+      &format!("{issuer}/oidc"),
     )
     .await
     .unwrap();
@@ -156,7 +165,7 @@ mod tests {
 
     let registration_data = RegistrationData {
       platform_id,
-      client_id: "test-client-1".to_string(),
+      client_id: cid("test-client-1"),
       deployment_id: Some("deployment-1".to_string()),
       registration_config: json!({"client_name": "Test Tool"}),
       registration_token: None,
@@ -167,7 +176,7 @@ mod tests {
     };
 
     let created = store.create(registration_data.clone()).await.unwrap();
-    assert_eq!(created.client_id, "test-client-1");
+    assert_eq!(created.client_id, cid("test-client-1"));
     assert_eq!(created.platform_id, platform_id);
     assert_eq!(created.status, "active");
   }
@@ -180,7 +189,7 @@ mod tests {
 
     let registration_data = RegistrationData {
       platform_id,
-      client_id: "test-client-dup".to_string(),
+      client_id: cid("test-client-dup"),
       deployment_id: None,
       registration_config: json!({}),
       registration_token: None,
@@ -207,7 +216,7 @@ mod tests {
 
     let registration_data = RegistrationData {
       platform_id,
-      client_id: "test-client-find".to_string(),
+      client_id: cid("test-client-find"),
       deployment_id: Some("deployment-find".to_string()),
       registration_config: json!({}),
       registration_token: None,
@@ -219,10 +228,10 @@ mod tests {
 
     store.create(registration_data.clone()).await.unwrap();
 
-    let found = store.find_by_client_id("test-client-find").await.unwrap();
+    let found = store.find_by_client_id(&cid("test-client-find")).await.unwrap();
     assert!(found.is_some());
     let found = found.unwrap();
-    assert_eq!(found.client_id, "test-client-find");
+    assert_eq!(found.client_id, cid("test-client-find"));
     assert_eq!(found.deployment_id, Some("deployment-find".to_string()));
   }
 
@@ -234,7 +243,7 @@ mod tests {
 
     let registration_data = RegistrationData {
       platform_id,
-      client_id: "test-client-platform".to_string(),
+      client_id: cid("test-client-platform"),
       deployment_id: None,
       registration_config: json!({}),
       registration_token: None,
@@ -247,14 +256,14 @@ mod tests {
     store.create(registration_data.clone()).await.unwrap();
 
     let found = store
-      .find_by_platform_and_client(platform_id, "test-client-platform")
+      .find_by_platform_and_client(platform_id, &cid("test-client-platform"))
       .await
       .unwrap();
     assert!(found.is_some());
 
     // Test with wrong platform
     let not_found = store
-      .find_by_platform_and_client(999, "test-client-platform")
+      .find_by_platform_and_client(999, &cid("test-client-platform"))
       .await
       .unwrap();
     assert!(not_found.is_none());
@@ -268,7 +277,7 @@ mod tests {
 
     let registration_data = RegistrationData {
       platform_id,
-      client_id: "test-client-status".to_string(),
+      client_id: cid("test-client-status"),
       deployment_id: None,
       registration_config: json!({}),
       registration_token: None,
@@ -281,13 +290,13 @@ mod tests {
     store.create(registration_data).await.unwrap();
 
     let updated = store
-      .update_status("test-client-status", "active")
+      .update_status(&cid("test-client-status"), "active")
       .await
       .unwrap();
     assert_eq!(updated.status, "active");
 
     let found = store
-      .find_by_client_id("test-client-status")
+      .find_by_client_id(&cid("test-client-status"))
       .await
       .unwrap()
       .unwrap();
@@ -302,7 +311,7 @@ mod tests {
 
     let registration_data = RegistrationData {
       platform_id,
-      client_id: "test-client-caps".to_string(),
+      client_id: cid("test-client-caps"),
       deployment_id: None,
       registration_config: json!({}),
       registration_token: None,
@@ -321,13 +330,13 @@ mod tests {
     });
 
     let updated = store
-      .update_capabilities("test-client-caps", new_capabilities.clone())
+      .update_capabilities(&cid("test-client-caps"), new_capabilities.clone())
       .await
       .unwrap();
     assert_eq!(updated.capabilities, Some(new_capabilities.clone()));
 
     let found = store
-      .find_by_client_id("test-client-caps")
+      .find_by_client_id(&cid("test-client-caps"))
       .await
       .unwrap()
       .unwrap();
@@ -342,7 +351,7 @@ mod tests {
     let registration = LtiRegistration::create_with_capabilities(
       &pool,
       platform_id,
-      "test-client-helpers",
+      &cid("test-client-helpers"),
       None,
       &json!({}),
       None,

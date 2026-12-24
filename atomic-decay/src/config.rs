@@ -24,8 +24,7 @@ impl Config {
       .add_source(File::from(Path::new("config/secrets.json")))
       .build()?;
 
-    let app_config: Config = cfg.try_deserialize().unwrap();
-    Ok(app_config)
+    cfg.try_deserialize()
   }
 }
 
@@ -38,37 +37,33 @@ lazy_static! {
 mod tests {
   use super::*;
 
-  #[test]
-  fn it_gets_a_config() {
-    // Set up test environment variables
-    std::env::set_var("HOST", "127.0.0.1");
-    std::env::set_var("PORT", "8080");
-    std::env::set_var("DATABASE_URL", "postgresql://test:test@localhost/test");
-    std::env::set_var("JWK_PASSPHRASE", "test_passphrase");
-    
-    let config = Config::from_env();
-    match config {
-      Ok(cfg) => {
-        // Check to make sure the values aren't empty
-        assert_ne!(cfg.host, "".to_string());
-        assert_ne!(cfg.jwk_passphrase, "".to_string());
+  // The app reads these from the environment at startup. Only fill in values
+  // that are missing, so other tests keep the real DATABASE_URL.
+  fn set_test_env() {
+    for (key, value) in [
+      ("HOST", "127.0.0.1"),
+      ("PORT", "8080"),
+      ("DATABASE_URL", "postgres://localhost/unused_by_config_tests"),
+      ("JWK_PASSPHRASE", "test_passphrase"),
+    ] {
+      if std::env::var(key).is_err() {
+        std::env::set_var(key, value);
       }
-      Err(err) => println!("{err}"),
     }
   }
 
   #[test]
+  fn it_gets_a_config() {
+    set_test_env();
+    let cfg = Config::from_env().expect("config should load from env and config/secrets.json");
+    assert_ne!(cfg.host, "".to_string());
+    assert_ne!(cfg.jwk_passphrase, "".to_string());
+  }
+
+  #[test]
   fn it_gets_a_config_from_the_lazy_static() {
-    // Set up test environment variables
-    std::env::set_var("HOST", "127.0.0.1");
-    std::env::set_var("PORT", "8080");
-    std::env::set_var("DATABASE_URL", "postgresql://test:test@localhost/test");
-    std::env::set_var("JWK_PASSPHRASE", "test_passphrase");
-    
-    // Since CONFIG is lazy_static, we can't easily test it without proper env vars
-    // This test would need to be skipped or run with proper environment setup
-    // For now, we'll just check that the config can be created with env vars
-    let test_config = Config::from_env().expect("Failed to create config");
-    assert_ne!(test_config.host, "".to_string());
+    set_test_env();
+    let config = &CONFIG;
+    assert_ne!(config.host, "".to_string());
   }
 }

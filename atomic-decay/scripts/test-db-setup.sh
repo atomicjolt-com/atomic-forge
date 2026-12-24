@@ -24,8 +24,13 @@ export TEST_DATABASE_URL="postgres://postgres:password@localhost:5433/atomic_dec
 
 # Start Docker containers if not running
 echo -e "${YELLOW}Starting Docker containers...${NC}"
-cd "$ROOT_DIR"
-docker-compose up -d postgres
+# Reuse the shared container when it is already running. In a git worktree,
+# docker-compose uses a different project name and would try to create a
+# second container with the same fixed name.
+if ! docker exec atomic-forge-postgres pg_isready -U postgres > /dev/null 2>&1; then
+  cd "$ROOT_DIR"
+  docker-compose up -d postgres
+fi
 
 # Wait for PostgreSQL to be ready
 echo -e "${YELLOW}Waiting for PostgreSQL to be ready...${NC}"

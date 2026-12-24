@@ -1,8 +1,29 @@
 /// Integration tests for LTI OIDC authentication flow
 /// Tests the complete OIDC init -> redirect -> launch flow
-use atomic_decay::stores::db_oidc_state_store::DbOIDCStateStore;
+use atomic_decay::models::oidc_state::OIDCState;
+use atomic_decay::stores::db_oidc_state_store::DBOIDCStateStore;
 use atomic_decay::tests::{setup_test_db, create_test_platform, create_test_registration, TestContext, TestGuard};
 use atomic_lti::stores::oidc_state_store::OIDCStateStore;
+use sqlx::PgPool;
+
+/// DBOIDCStateStore has no empty constructor: `create` inserts a row with a
+/// random state and nonce. Use that store as the handle for the trait calls,
+/// and track its row so the guard removes it.
+async fn new_store(pool: &PgPool, guard: &mut TestGuard) -> DBOIDCStateStore {
+  let store = DBOIDCStateStore::create(pool)
+    .await
+    .expect("Failed to create OIDC state store");
+  track_state(pool, guard, &store.get_state().await).await;
+  store
+}
+
+/// Look up the row id for a state so the guard deletes it on cleanup.
+async fn track_state(pool: &PgPool, guard: &mut TestGuard, state: &str) {
+  let row = OIDCState::find_by_state(pool, state)
+    .await
+    .expect("Failed to look up OIDC state for cleanup");
+  guard.track_oidc_state(row.id);
+}
 
 #[tokio::test]
 async fn test_oidc_state_create_and_find() {
@@ -14,7 +35,7 @@ async fn test_oidc_state_create_and_find() {
   let nonce = ctx.unique_nonce();
   let issuer = ctx.unique_key("issuer");
 
-  let store = DbOIDCStateStore::new(&pool);
+  let store = new_store(&pool, &mut guard).await;
 
   // Create OIDC state
   store
@@ -22,7 +43,7 @@ async fn test_oidc_state_create_and_find() {
     .await
     .expect("Failed to create OIDC state");
 
-  guard.track_oidc_state(0); // We'll need to track by state string, not ID
+  track_state(&pool, &mut guard, &state).await;
 
   // Find by state
   let found = store
@@ -40,15 +61,18 @@ async fn test_oidc_state_create_and_find() {
 #[tokio::test]
 async fn test_oidc_state_not_found() {
   let pool = setup_test_db().await;
+  let mut guard = TestGuard::new(pool.clone());
   let ctx = TestContext::new("oidc_not_found");
 
-  let store = DbOIDCStateStore::new(&pool);
+  let store = new_store(&pool, &mut guard).await;
 
   let result = store
     .find_by_state(&ctx.unique_state())
     .await;
 
   assert!(result.is_err(), "Should return error for non-existent state");
+
+  guard.cleanup().await.expect("Cleanup failed");
 }
 
 #[tokio::test]
@@ -66,7 +90,7 @@ async fn test_oidc_state_with_issuer_tracking() {
   let nonce2 = ctx.unique_nonce();
   let issuer2 = format!("https://{}.example.com", ctx.unique_key("issuer2"));
 
-  let store = DbOIDCStateStore::new(&pool);
+  let store = new_store(&pool, &mut guard).await;
 
   store
     .create_with_issuer(&state1, &nonce1, &issuer1)
@@ -78,8 +102,8 @@ async fn test_oidc_state_with_issuer_tracking() {
     .await
     .expect("Failed to create state2");
 
-  guard.track_oidc_state(0);
-  guard.track_oidc_state(0);
+  track_state(&pool, &mut guard, &state1).await;
+  track_state(&pool, &mut guard, &state2).await;
 
   // Verify each state has correct issuer
   let found1 = store
@@ -102,20 +126,22 @@ async fn test_oidc_state_with_issuer_tracking() {
 #[tokio::test]
 async fn test_oidc_state_destroy() {
   let pool = setup_test_db().await;
+  let mut guard = TestGuard::new(pool.clone());
   let ctx = TestContext::new("oidc_destroy");
 
   let state = ctx.unique_state();
   let nonce = ctx.unique_nonce();
   let issuer = ctx.unique_key("issuer");
 
-  let mut store = DbOIDCStateStore::new(&pool);
-  store.state = Some(state.clone());
+  let store = new_store(&pool, &mut guard).await;
 
   // Create state
   store
     .create_with_issuer(&state, &nonce, &issuer)
     .await
     .expect("Failed to create OIDC state");
+
+  track_state(&pool, &mut guard, &state).await;
 
   // Verify it exists
   let found = store
@@ -125,8 +151,12 @@ async fn test_oidc_state_destroy() {
 
   assert_eq!(found.state, state);
 
-  // Destroy state
-  let destroyed_count = store
+  // Destroy state, through a store bound to that state
+  let bound_store = DBOIDCStateStore::init(&pool, &state)
+    .await
+    .expect("Failed to load OIDC state store");
+
+  let destroyed_count = bound_store
     .destroy()
     .await
     .expect("Failed to destroy OIDC state");
@@ -137,6 +167,8 @@ async fn test_oidc_state_destroy() {
   let result = store.find_by_state(&state).await;
 
   assert!(result.is_err(), "State should be destroyed");
+
+  guard.cleanup().await.expect("Cleanup failed");
 }
 
 #[tokio::test]
@@ -159,17 +191,20 @@ async fn test_complete_oidc_flow_simulation() {
   let state = ctx.unique_state();
   let nonce = ctx.unique_nonce();
 
-  let mut oidc_store = DbOIDCStateStore::new(&pool);
-  oidc_store.state = Some(state.clone());
+  let init_store = new_store(&pool, &mut guard).await;
 
-  oidc_store
+  init_store
     .create_with_issuer(&state, &nonce, &issuer)
     .await
     .expect("Failed to create OIDC state");
 
-  guard.track_oidc_state(0);
+  track_state(&pool, &mut guard, &state).await;
 
   // Step 3: OIDC Redirect - Validate state
+  let oidc_store = DBOIDCStateStore::init(&pool, &state)
+    .await
+    .expect("Failed to load state during redirect");
+
   let found_state = oidc_store
     .find_by_state(&state)
     .await
@@ -206,7 +241,7 @@ async fn test_oidc_state_expiration() {
   let nonce = ctx.unique_nonce();
   let issuer = ctx.unique_key("issuer");
 
-  let store = DbOIDCStateStore::new(&pool);
+  let store = new_store(&pool, &mut guard).await;
 
   // Create state
   store
@@ -214,17 +249,17 @@ async fn test_oidc_state_expiration() {
     .await
     .expect("Failed to create OIDC state");
 
-  guard.track_oidc_state(0);
+  track_state(&pool, &mut guard, &state).await;
 
-  // Get created_at timestamp
-  let found = store
-    .find_by_state(&state)
+  // Get created_at timestamp. OIDCStateData carries no timestamp, so read it
+  // from a store bound to the state.
+  let found = DBOIDCStateStore::init(&pool, &state)
     .await
     .expect("Failed to find state");
 
   // Verify created_at is recent (within last minute)
   let now = chrono::Utc::now().naive_utc();
-  let age = now.signed_duration_since(found.created_at.unwrap());
+  let age = now.signed_duration_since(found.get_created_at().await);
 
   assert!(age.num_seconds() < 60, "State should be created within last minute");
 
@@ -254,7 +289,7 @@ async fn test_oidc_multiple_platforms_isolation() {
   let state2 = ctx.unique_key("state2");
   let nonce2 = ctx.unique_nonce();
 
-  let store = DbOIDCStateStore::new(&pool);
+  let store = new_store(&pool, &mut guard).await;
 
   store
     .create_with_issuer(&state1, &nonce1, &issuer1)
@@ -266,8 +301,8 @@ async fn test_oidc_multiple_platforms_isolation() {
     .await
     .expect("Failed to create state for platform2");
 
-  guard.track_oidc_state(0);
-  guard.track_oidc_state(0);
+  track_state(&pool, &mut guard, &state1).await;
+  track_state(&pool, &mut guard, &state2).await;
 
   // Verify states are isolated by issuer
   let found1 = store

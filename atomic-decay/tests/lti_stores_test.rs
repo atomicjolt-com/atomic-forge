@@ -1,7 +1,10 @@
 /// Integration tests for LTI platform and registration stores
 /// Tests CRUD operations for platforms and registrations
-use atomic_decay::models::{LtiPlatform, LtiRegistration};
+use atomic_decay::models::lti_platform::LtiPlatform;
+use atomic_decay::models::lti_registration::LtiRegistration;
+use atomic_decay::stores::db_platform_store::DBPlatformStore;
 use atomic_decay::tests::{setup_test_db, TestContext, TestGuard, create_test_platform, create_test_registration};
+use atomic_lti::stores::platform_store::PlatformStore;
 use serde_json::json;
 
 // ============================================================================
@@ -75,16 +78,16 @@ async fn test_platform_update() {
   guard.track_platform(platform.id.into());
 
   // Update platform
-  let updated = LtiPlatform::update(
-    &pool,
-    &issuer_url,
-    Some("Updated Platform Name"),
-    &format!("{}/updated/jwks", issuer_url),
-    &format!("{}/updated/token", issuer_url),
-    &format!("{}/updated/oidc", issuer_url),
-  )
-  .await
-  .expect("Failed to update platform");
+  let updated = platform
+    .update(
+      &pool,
+      Some("Updated Platform Name"),
+      &format!("{}/updated/jwks", issuer_url),
+      &format!("{}/updated/token", issuer_url),
+      &format!("{}/updated/oidc", issuer_url),
+    )
+    .await
+    .expect("Failed to update platform");
 
   assert_eq!(updated.name, Some("Updated Platform Name".to_string()));
   assert!(updated.jwks_url.contains("/updated/jwks"));
@@ -101,11 +104,11 @@ async fn test_platform_delete() {
   let issuer = ctx.unique_key("issuer");
   let issuer_url = format!("https://{}.example.com", issuer);
 
-  let platform = create_test_platform(&pool, &issuer_url).await;
-  let platform_id = platform.id;
+  let _platform = create_test_platform(&pool, &issuer_url).await;
 
   // Delete platform
-  LtiPlatform::delete(&pool, &issuer_url)
+  DBPlatformStore::new(pool.clone())
+    .delete(&issuer_url)
     .await
     .expect("Failed to delete platform");
 
@@ -136,19 +139,21 @@ async fn test_platform_list() {
   guard.track_platform(platform3.id.into());
 
   // List all platforms
-  let platforms = LtiPlatform::list(&pool)
+  let platforms = DBPlatformStore::new(pool.clone())
+    .list()
     .await
     .expect("Failed to list platforms");
 
   // Should have at least our 3 platforms
   assert!(platforms.len() >= 3);
 
-  // Verify our platforms are in the list
-  let our_ids: Vec<i32> = vec![platform1.id, platform2.id, platform3.id];
-  let found_ids: Vec<i32> = platforms.iter().map(|p| p.id).collect();
+  // Verify our platforms are in the list. PlatformData carries no id, so match
+  // on issuer, which the lti_platforms table keeps unique.
+  let our_issuers: Vec<String> = vec![platform1.issuer, platform2.issuer, platform3.issuer];
+  let found_issuers: Vec<String> = platforms.iter().map(|p| p.issuer.clone()).collect();
 
-  for id in our_ids {
-    assert!(found_ids.contains(&id), "Platform {} should be in list", id);
+  for issuer in our_issuers {
+    assert!(found_issuers.contains(&issuer), "Platform {} should be in list", issuer);
   }
 
   guard.cleanup().await.expect("Cleanup failed");
@@ -315,13 +320,10 @@ async fn test_registration_update_capabilities() {
     "assignments_and_grades": true
   });
 
-  let updated = LtiRegistration::update_capabilities(
-    &pool,
-    &client_id,
-    Some(&new_capabilities),
-  )
-  .await
-  .expect("Failed to update capabilities");
+  let updated = registration
+    .update_capabilities(&pool, &new_capabilities)
+    .await
+    .expect("Failed to update capabilities");
 
   assert_eq!(updated.capabilities, Some(new_capabilities));
 
@@ -342,8 +344,11 @@ async fn test_registration_delete() {
 
   let registration = create_test_registration(&pool, platform.id, &client_id).await;
 
-  // Delete registration
-  LtiRegistration::delete(&pool, &client_id)
+  // Delete registration. The app has no delete path for registrations (no model
+  // method and no RegistrationStore method), so remove the row directly.
+  sqlx::query("DELETE FROM lti_registrations WHERE id = $1")
+    .bind(registration.id)
+    .execute(&pool)
     .await
     .expect("Failed to delete registration");
 
@@ -370,10 +375,11 @@ async fn test_registration_cascade_delete_on_platform_delete() {
   let client_id = ctx.unique_key("client");
 
   let platform = create_test_platform(&pool, &issuer_url).await;
-  let registration = create_test_registration(&pool, platform.id, &client_id).await;
+  let _registration = create_test_registration(&pool, platform.id, &client_id).await;
 
   // Delete platform (should cascade to registrations)
-  LtiPlatform::delete(&pool, &issuer_url)
+  DBPlatformStore::new(pool.clone())
+    .delete(&issuer_url)
     .await
     .expect("Failed to delete platform");
 

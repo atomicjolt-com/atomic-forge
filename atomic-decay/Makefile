@@ -8,6 +8,7 @@ BLUE := \033[0;34m
 NC := \033[0m
 
 # Database URLs
+DB_PASSWORD ?= password
 DATABASE_URL ?= postgresql://postgres:password@localhost:5433/atomic_decay
 TEST_DATABASE_URL ?= postgresql://postgres:password@localhost:5433/atomic_decay_test
 PQ_LIB_DIR ?= $(shell brew --prefix libpq 2>/dev/null)/lib
@@ -298,10 +299,10 @@ db-console: ## Open database console
 	@psql $(DATABASE_URL)
 
 db-tables: ## List all tables in the database
-	@PGPASSWORD=postgres psql -h localhost -U postgres -d atomic_decay -c "\dt" 2>/dev/null || echo "Failed to connect to database"
+	@PGPASSWORD=$(DB_PASSWORD) psql -h localhost -p 5433 -U postgres -d atomic_decay -c "\dt" 2>/dev/null || echo "Failed to connect to database"
 
 db-inspect-table: ## Inspect a specific table structure (usage: make db-inspect-table TABLE=users)
-	@PGPASSWORD=postgres psql -h localhost -U postgres -d atomic_decay -c "\d $(TABLE)" 2>/dev/null || echo "Failed to inspect table $(TABLE)"
+	@PGPASSWORD=$(DB_PASSWORD) psql -h localhost -p 5433 -U postgres -d atomic_decay -c "\d $(TABLE)" 2>/dev/null || echo "Failed to inspect table $(TABLE)"
 
 db-seed: ## Seed database with test data
 	cargo run --bin seed
@@ -339,16 +340,16 @@ migration-create: ## Create new migration (usage: make migration-create NAME=mig
 
 test-db-create: ## Create test database
 	$(call print_success,"Creating test database: atomic_decay_test")
-	@PGPASSWORD=postgres psql -h localhost -p 5433 -U postgres -d postgres -c "CREATE DATABASE atomic_decay_test;" 2>/dev/null || true
+	@PGPASSWORD=$(DB_PASSWORD) psql -h localhost -p 5433 -U postgres -d postgres -c "CREATE DATABASE atomic_decay_test;" 2>/dev/null || true
 	$(call print_success,"Test database created or already exists")
 
 test-db-drop: ## Drop test database
 	$(call print_success,"Dropping test database: atomic_decay_test")
-	@PGPASSWORD=postgres psql -h localhost -p 5433 -U postgres -d postgres -c "\
+	@PGPASSWORD=$(DB_PASSWORD) psql -h localhost -p 5433 -U postgres -d postgres -c "\
 		SELECT pg_terminate_backend(pid) \
 		FROM pg_stat_activity \
 		WHERE datname = 'atomic_decay_test' AND pid <> pg_backend_pid();" 2>/dev/null || true
-	@PGPASSWORD=postgres psql -h localhost -p 5433 -U postgres -d postgres -c "DROP DATABASE IF EXISTS atomic_decay_test;" 2>/dev/null
+	@PGPASSWORD=$(DB_PASSWORD) psql -h localhost -p 5433 -U postgres -d postgres -c "DROP DATABASE IF EXISTS atomic_decay_test;" 2>/dev/null
 	$(call print_success,"Test database dropped")
 
 test-db-migrate: ## Run migrations on test database
@@ -363,10 +364,10 @@ test-db-reset: ## Reset test database (drop, create, migrate)
 
 test-db-verify: ## Verify test database connection
 	$(call print_success,"Verifying test database connection")
-	@PGPASSWORD=postgres psql -h localhost -p 5433 -U postgres -d atomic_decay_test -c "\dt" > /dev/null 2>&1
+	@PGPASSWORD=$(DB_PASSWORD) psql -h localhost -p 5433 -U postgres -d atomic_decay_test -c "\dt" > /dev/null 2>&1
 	@if [ $$? -eq 0 ]; then \
 		$(call print_success,"Test database is accessible"); \
-		TABLE_COUNT=$$(PGPASSWORD=postgres psql -h localhost -p 5433 -U postgres -d atomic_decay_test -t -c "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE';" 2>/dev/null); \
+		TABLE_COUNT=$$(PGPASSWORD=$(DB_PASSWORD) psql -h localhost -p 5433 -U postgres -d atomic_decay_test -t -c "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE';" 2>/dev/null); \
 		$(call print_success,"Found $$TABLE_COUNT tables in test database"); \
 	else \
 		$(call print_error,"Failed to connect to test database"); \
@@ -387,7 +388,7 @@ test-ensure-ready:
 	@echo "$(BLUE)Checking Test Environment$(NC)"
 	@echo "$(BLUE)==================================================$(NC)"
 	@# Check if PostgreSQL is running
-	@if ! cd .. && docker-compose ps postgres 2>/dev/null | grep -q "Up"; then \
+	@if ! docker exec atomic-forge-postgres pg_isready -U postgres >/dev/null 2>&1; then \
 		echo "$(YELLOW)⚠ PostgreSQL not running, starting it...$(NC)"; \
 		cd .. && docker-compose up -d postgres; \
 		echo "$(YELLOW)⚠ Waiting for PostgreSQL to be ready...$(NC)"; \
@@ -397,7 +398,7 @@ test-ensure-ready:
 		done; \
 	fi
 	@# Check if database exists
-	@if ! PGPASSWORD=postgres psql -h localhost -p 5433 -U postgres -lqt 2>/dev/null | grep -q atomic_decay; then \
+	@if ! PGPASSWORD=$(DB_PASSWORD) psql -h localhost -p 5433 -U postgres -lqt 2>/dev/null | cut -d '|' -f 1 | grep -qw atomic_decay; then \
 		echo "$(YELLOW)⚠ Database does not exist, creating it...$(NC)"; \
 		DATABASE_URL="$(DATABASE_URL)" sqlx database create || true; \
 	fi
@@ -414,11 +415,22 @@ test-ensure-ready:
 		echo "$(YELLOW)⚠ SQLx offline data missing, generating...$(NC)"; \
 		DATABASE_URL="$(DATABASE_URL)" cargo sqlx prepare || echo "$(RED)✗ Failed to prepare SQLx data$(NC)"; \
 	fi
-	@# Ensure test database exists
-	@if ! PGPASSWORD=postgres psql -h localhost -p 5433 -U postgres -lqt 2>/dev/null | grep -q atomic_decay_test; then \
+	@# Ensure test database exists, then apply any new migrations
+	@if ! PGPASSWORD=$(DB_PASSWORD) psql -h localhost -p 5433 -U postgres -lqt 2>/dev/null | cut -d '|' -f 1 | grep -qw atomic_decay_test; then \
 		echo "$(YELLOW)⚠ Test database does not exist, creating it...$(NC)"; \
-		make test-db-create; \
-		make test-db-migrate; \
+		$(MAKE) test-db-create; \
+	fi
+	@$(MAKE) test-db-migrate
+	@# Config loading reads config/secrets.json, which is not committed
+	@if [ ! -f config/secrets.json ]; then \
+		echo "$(YELLOW)⚠ config/secrets.json missing, copying the example...$(NC)"; \
+		cp config/secrets.json.example config/secrets.json; \
+	fi
+	@# The app embeds the built frontend (src/assets/js) at compile time
+	@if ! ls src/assets/js/app-*.js >/dev/null 2>&1; then \
+		echo "$(YELLOW)⚠ Frontend not built, building it...$(NC)"; \
+		[ -d node_modules ] || npm ci; \
+		npm run build; \
 	fi
 	@echo "$(GREEN)✓ Test environment ready!$(NC)"
 
