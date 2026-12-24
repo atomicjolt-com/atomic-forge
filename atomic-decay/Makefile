@@ -382,6 +382,13 @@ test-db-clean: ## Clean all data from test database tables
 # TEST COMMANDS
 # ============================================================================
 
+# Runs only when the file is missing. The passphrase is random because the app
+# also uses this file, and the one in the example is public.
+config/secrets.json:
+	@echo "$(YELLOW)⚠ $@ missing, creating it with a random passphrase...$(NC)"
+	@umask 077 && secret=$$(openssl rand -hex 24) && \
+		sed "s/CHANGEME-run-make-generate-secrets/$$secret/" $@.example > $@
+
 # Internal target to ensure test environment is ready
 test-ensure-ready:
 	@echo "$(BLUE)==================================================$(NC)"
@@ -422,10 +429,7 @@ test-ensure-ready:
 	fi
 	@$(MAKE) test-db-migrate
 	@# Config loading reads config/secrets.json, which is not committed
-	@if [ ! -f config/secrets.json ]; then \
-		echo "$(YELLOW)⚠ config/secrets.json missing, copying the example...$(NC)"; \
-		cp config/secrets.json.example config/secrets.json; \
-	fi
+	@$(MAKE) config/secrets.json
 	@# The app embeds the built frontend (src/assets/js) at compile time
 	@if ! ls src/assets/js/app-*.js >/dev/null 2>&1; then \
 		echo "$(YELLOW)⚠ Frontend not built, building it...$(NC)"; \
